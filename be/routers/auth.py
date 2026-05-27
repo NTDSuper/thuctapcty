@@ -17,8 +17,10 @@ from schemas.token_schema import (
 )
 from utils.password_hash import hash_password, verify_password
 from utils.jwt_handler import create_access_token, create_refresh_token, decode_token
+import logging
 
-router   = APIRouter(tags=["Authentication"])
+logger = logging.getLogger(__name__)
+router   = APIRouter(prefix="/api", tags=["Authentication"])
 security = HTTPBearer()
 
 
@@ -32,31 +34,36 @@ def get_current_user(
     Trả về User nếu hợp lệ, ném 401 nếu không.
     """
     token = credentials.credentials
-    
+    logger.info("Auth check token")
     # Kiểm tra token trong Redis blacklist với cơ chế dự phòng chống sập
     try:
         if redis_client.get(f"blacklist:{token}"):
+            logger.warning("Token in blacklisted")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token đã bị vô hiệu hóa (blacklisted)",
             )
     except redis.exceptions.RedisError as e:
-        print(f"Redis connection warning in get_current_user: {e}")
+        logger.error(f"Redis error in blacklist check: {e}")
 
     try:
         payload = decode_token(token)
+        logger.info("Token decoded successfully")
         if payload.get("type") != "access":
+            logger.warning("Invalid token type")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token type không hợp lệ – yêu cầu access token",
             )
         email: str = payload.get("sub")
         if not email:
+            logger.warning("Token missing subject (email)")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token không chứa thông tin người dùng",
             )
     except JWTError:
+        logger.warning("Invalid or expired token")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token không hợp lệ hoặc đã hết hạn",
@@ -65,8 +72,10 @@ def get_current_user(
 
     user = db.query(User).filter(User.email == email).first()
     if not user:
+        logger.warning("User not found for token subject")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Không tìm thấy user")
     if not user.is_active:
+        logger.warning("User is inactive")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản đang ngoại tuyến hoặc đã đăng xuất")
     return user
 
@@ -82,7 +91,9 @@ def register(payload: UserRegister, db: Session = Depends(get_db)):
     """
     Nhận email + password, kiểm tra trùng lặp, hash password rồi lưu vào MySQL.
     """
+    logger.info("Attempting to register new user")
     if db.query(User).filter(User.email == payload.email).first():
+        logger.warning("User registration failed: Email already exists")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email đã được đăng ký",
@@ -95,6 +106,7 @@ def register(payload: UserRegister, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+    logger.info("User registered successfully")
     return new_user
 
 
@@ -111,6 +123,7 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     Lưu refresh_token vào DB để hỗ trợ logout.
     """
     user = db.query(User).filter(User.email == payload.email).first()
+    logger.info("Attempting to login user")
     if not user or not verify_password(payload.password, user.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -162,6 +175,7 @@ def refresh_access_token(
       2. So khớp với refresh_token đang lưu trong Redis (chống reuse sau logout)
     Nếu hợp lệ → cấp access_token mới.
     """
+    logger.info("Attempting to refresh access token")
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -194,8 +208,8 @@ def refresh_access_token(
     try:
         stored_refresh = redis_client.get(f"refresh:{user.id}")
     except redis.exceptions.RedisError as e:
-        print(f"Redis connection error in refresh token validation: {e}")
-        # Nếu Redis lỗi, ta ghi log và không cho phép đi tiếp để đảm bảo tính bảo mật
+        logger.error(f"Redis error during refresh token retrieval: {e}")
+        # Nếu Redis lỗi, ghi log và không cho phép đi tiếp để đảm bảo tính bảo mật
 
     if not stored_refresh or stored_refresh != refresh_token:
         raise HTTPException(
@@ -218,6 +232,7 @@ def logout(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    logger.info("Attempting to logout user")
     """
     1. Đưa access token vào blacklist trên Redis với TTL tương ứng thời gian còn lại.
     2. Xóa refresh token khỏi Redis.
@@ -233,13 +248,13 @@ def logout(
                 # Đưa access token vào blacklist của Redis
                 redis_client.setex(f"blacklist:{token}", ttl, "true")
     except Exception as e:
-        print(f"Redis error during access token blacklisting: {e}")
+        logger.error(f"Redis error during access token blacklisting: {e}")
 
     # Xóa refresh token khỏi Redis
     try:
         redis_client.delete(f"refresh:{current_user.id}")
     except redis.exceptions.RedisError as e:
-        print(f"Redis error during refresh token deletion: {e}")
+        logger.error(f"Redis error during refresh token deletion: {e}")
 
     # Cập nhật trạng thái ngoại tuyến và thời gian cập nhật trong DB
     current_user.is_active = False

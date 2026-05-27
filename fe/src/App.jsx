@@ -9,7 +9,7 @@ import Register from './components/Register';
 import Profile from './components/Profile';
 import AdminDashboard from './components/AdminDashboard';
 
-const API_BASE_URL = 'http://localhost:8000';
+const API_BASE_URL = '/api';
 
 function App() {
   const [view, setView] = useState('login'); // login, register, profile, admin

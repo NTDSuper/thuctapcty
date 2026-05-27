@@ -9,7 +9,9 @@ from schemas.user_schema import UserResponse, UserListResponse, UserStatusRespon
 from routers.auth import get_current_user
 from utils.redis_client import redis_client
 
-router = APIRouter(prefix="/users", tags=["Users"])
+import logging
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/users", tags=["Users"])
 
 
 @router.get(
@@ -82,7 +84,7 @@ def ban_user(
     try:
         redis_client.delete(f"refresh:{user_to_ban.id}")
     except Exception as e:
-        print(f"Redis connection warning during user ban: {e}")
+        logger.warning(f"Redis connection warning during user ban: {e}")
 
     return {"message": f"User {user_to_ban.email} đã bị ban thành công"}
 

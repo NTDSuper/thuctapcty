@@ -2,7 +2,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 from dotenv import load_dotenv
 import os
+import logging
 
+logger = logging.getLogger(__name__)
 load_dotenv()
 
 DATABASE_URL = os.getenv(
@@ -20,5 +22,6 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
+        logger.info("Database session created and yielded successfully")
     finally:
         db.close()

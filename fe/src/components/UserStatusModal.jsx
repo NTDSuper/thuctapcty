@@ -89,11 +89,6 @@ function UserStatusModal({ userId, onClose, apiFetch, addToast }) {
               </div>
               
               <div className="status-item">
-                <span className="status-label">Mã ID User</span>
-                <span className="status-value">#{statusData.id}</span>
-              </div>
-
-              <div className="status-item">
                 <span className="status-label">Thời gian ở trạng thái này</span>
                 <span className="status-value" style={{ color: 'var(--primary-color)', fontSize: '1.05rem' }}>
                   {statusData.duration_human}
